@@ -47,8 +47,14 @@ class _CueLayerState extends State<CueLayer> with SingleTickerProviderStateMixin
   void initState() {
     super.initState();
     widget.source.start();
-    widget.source.setSensitivity(widget.settings.sensitivity);
+    _configure();
     _wake();
+  }
+
+  void _configure() {
+    widget.source
+      ..setSensitivity(widget.settings.sensitivity)
+      ..setAnticipation(widget.settings.anticipation);
   }
 
   @override
@@ -65,7 +71,7 @@ class _CueLayerState extends State<CueLayer> with SingleTickerProviderStateMixin
       old.source.stop();
       widget.source.start();
     }
-    widget.source.setSensitivity(widget.settings.sensitivity);
+    _configure();
     _wake();
   }
 

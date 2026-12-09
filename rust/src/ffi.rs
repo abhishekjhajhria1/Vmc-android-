@@ -11,7 +11,7 @@ use crate::engine::{Engine, SensorStatus};
 use crate::math::Vec3;
 
 /// Bumped whenever the ABI below changes; Dart checks it at startup.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// Sensor data older than this counts as stopped, and the cues glide home.
 const STALE_AFTER: Duration = Duration::from_millis(300);
@@ -56,6 +56,9 @@ pub struct VmcFrame {
     pub lateral: f32,
     pub longitudinal: f32,
     pub intensity: f32,
+    pub provocation: f32,
+    pub dose: f32,
+    pub horizon_roll: f32,
     pub vehicle_confidence: f32,
     pub in_vehicle: u8,
     pub simulating: u8,
@@ -65,7 +68,7 @@ pub struct VmcFrame {
     pub live: u8,
 }
 
-const _: () = assert!(core::mem::size_of::<VmcFrame>() == 36);
+const _: () = assert!(core::mem::size_of::<VmcFrame>() == 48);
 
 #[cfg(target_os = "android")]
 struct GlobalSink;
@@ -124,6 +127,12 @@ pub extern "C" fn vmc_stop() {
 #[unsafe(no_mangle)]
 pub extern "C" fn vmc_set_sensitivity(value: f32) {
     global().engine.set_sensitivity(value);
+}
+
+/// 0 (cues trail the motion) … 1 (cues run slightly ahead of it).
+#[unsafe(no_mangle)]
+pub extern "C" fn vmc_set_anticipation(value: f32) {
+    global().engine.set_anticipation(value);
 }
 
 #[unsafe(no_mangle)]
@@ -186,6 +195,9 @@ pub extern "C" fn vmc_frame() -> VmcFrame {
         lateral: s.lateral,
         longitudinal: s.longitudinal,
         intensity: s.intensity,
+        provocation: s.provocation,
+        dose: s.dose,
+        horizon_roll: s.horizon_roll,
         vehicle_confidence: s.vehicle_confidence,
         in_vehicle: s.in_vehicle as u8,
         simulating: s.simulating as u8,
@@ -216,6 +228,7 @@ mod tests {
         vmc_start();
         vmc_reset();
         vmc_set_sensitivity(1.0);
+        vmc_set_anticipation(0.6);
         vmc_set_landscape(0);
 
         let mut t = 0i64;
@@ -230,6 +243,8 @@ mod tests {
         assert_eq!(f.sensor_level, 2);
         assert_eq!(f.live, 1);
         assert_eq!(f.simulating, 0);
+        assert!(f.horizon_roll.abs() < 0.05, "{f:?}");
+        assert!(f.dose >= 0.0 && f.provocation >= 0.0, "{f:?}");
 
         vmc_set_simulation(1);
         assert_eq!(vmc_frame().simulating, 1);

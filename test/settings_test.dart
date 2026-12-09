@@ -11,7 +11,9 @@ void main() {
       opacity: 0.5,
       palette: CuePalette.amber,
       sensitivity: 1.75,
+      anticipation: 0.3,
       fadeWhenSteady: true,
+      comfortPrompts: false,
     );
     expect(CueSettings.decode(s.encode()), s);
   });
@@ -21,6 +23,15 @@ void main() {
     expect(d.mode, CueMode.off);
     expect(d.style, CueStyle.dots);
     expect(d.sensitivity, 1.0);
+    expect(d.anticipation, CueSettings.defaultAnticipation);
+    expect(d.comfortPrompts, isTrue);
+  });
+
+  test('settings saved by an older version keep the new defaults', () {
+    final s = CueSettings.fromJson({'mode': 'always', 'sensitivity': 2.0});
+    expect(s.mode, CueMode.always);
+    expect(s.anticipation, CueSettings.defaultAnticipation);
+    expect(s.comfortPrompts, isTrue);
   });
 
   test('tolerates garbage, unknown names and out-of-range values', () {
@@ -36,6 +47,8 @@ void main() {
       'palette': 'blue',
       'sensitivity': double.nan,
       'fadeWhenSteady': 'yes',
+      'anticipation': 7,
+      'comfortPrompts': 0,
     });
     expect(s.mode, CueMode.off);
     expect(s.style, CueStyle.field);
@@ -45,6 +58,8 @@ void main() {
     expect(s.palette, CuePalette.blue);
     expect(s.sensitivity, 1.0);
     expect(s.fadeWhenSteady, false);
+    expect(s.anticipation, 1.0);
+    expect(s.comfortPrompts, isTrue);
   });
 
   test('copyWith changes only what is asked', () {

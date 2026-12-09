@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
+import '../comfort/comfort_nudge.dart';
 import '../cues/cue_layer.dart';
 import '../engine/motion.dart';
 import '../settings.dart';
@@ -91,7 +92,13 @@ class _OverlayAppState extends State<OverlayApp> {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: _showing && _settings.mode != CueMode.off
-          ? CueLayer(settings: _settings, source: _source)
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                CueLayer(settings: _settings, source: _source),
+                ComfortNudge(source: _source, enabled: _settings.comfortPrompts),
+              ],
+            )
           : const SizedBox.shrink(),
     );
   }

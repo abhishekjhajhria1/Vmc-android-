@@ -8,11 +8,14 @@
 //!
 //! * [`android`]: reads the accelerometer and gyroscope through the NDK;
 //! * [`fusion`]: removes gravity to get the vehicle's own acceleration;
-//! * [`cues`]: maps that onto the screen and animates the cues with a spring model;
+//! * [`cues`]: maps that onto the screen and animates the cues with an
+//!   anticipatory spring model that keeps pace with the motion;
+//! * [`comfort`]: estimates the motion-sickness dose of the ride;
 //! * [`detector`]: decides when you are in a moving vehicle (for Automatic mode);
 //! * [`sim`]: a scripted demo drive for previews and emulators;
 //! * [`ffi`]: the small C ABI that Dart calls through `dart:ffi`.
 
+pub mod comfort;
 pub mod cues;
 pub mod detector;
 pub mod engine;

@@ -67,6 +67,29 @@ void main() {
     expect(braking, lessThan(rest), reason: 'braking lifts the horizon');
   });
 
+  test('the horizon stays level with the world as the phone tilts', () async {
+    const settings = CueSettings(style: CueStyle.horizon);
+    // Middle row of the painted pixels in one column near the edge, where
+    // only the main line is drawn.
+    Future<double> lineAt(CueVisual v, int x) async {
+      final data = await render(settings, v);
+      final rows = [
+        for (var y = 0; y < 400; y++)
+          if (data.getUint8((y * 200 + x) * 4 + 3) > 0) y,
+      ];
+      return rows.reduce((a, b) => a + b) / rows.length;
+    }
+
+    const level = CueVisual(frame: MotionFrame.rest, visibility: 1);
+    expect((await lineAt(level, 5)) - (await lineAt(level, 195)), closeTo(0, 1));
+
+    // Phone rolled counter-clockwise: the real horizon turns clockwise on
+    // screen, so the right end sits lower.
+    const tilted = CueVisual(frame: MotionFrame(horizonRoll: 0.5), visibility: 1);
+    final drop = (await lineAt(tilted, 195)) - (await lineAt(tilted, 5));
+    expect(drop, closeTo(190 * 0.546, 6)); // tan(0.5) ≈ 0.546
+  });
+
   test('travel scales with screen size within limits', () {
     expect(cueTravel(const Size(100, 200)), 12);
     expect(cueTravel(const Size(400, 900)), closeTo(24, 0.01));

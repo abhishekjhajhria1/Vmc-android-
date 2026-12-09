@@ -43,7 +43,7 @@ class CuePainter extends CustomPainter {
       case CueStyle.field:
         _paintField(canvas, size, shift, ink.faded(0.55));
       case CueStyle.horizon:
-        _paintHorizon(canvas, size, shift, v.frame.offset.dx, ink);
+        _paintHorizon(canvas, size, shift, v.frame, ink);
     }
   }
 
@@ -93,18 +93,23 @@ class CuePainter extends CustomPainter {
   }
 
   /// A horizon line, open in the middle so it never covers what you read.
-  /// It rises when the car brakes, sinks when it pulls away, and leans
-  /// with the sideways push of a curve.
-  void _paintHorizon(Canvas canvas, Size size, Offset shift, double lean, _Ink ink) {
+  /// It stays level with the real horizon however the phone is tilted (only
+  /// an earth-fixed horizon was found to reduce sickness), rises when the
+  /// car brakes, sinks when it pulls away, and leans with the sideways push
+  /// of a curve.
+  void _paintHorizon(Canvas canvas, Size size, Offset shift, MotionFrame frame, _Ink ink) {
     final stroke = (settings.size * 0.4).clamp(2.0, 6.0);
     final half = size.width / 2;
-    final angle = (lean * 0.14).clamp(-0.3, 0.3);
+    // Long enough to reach the screen edges even when tilted.
+    final reach = size.longestSide;
+    final lean = (frame.offset.dx * 0.14).clamp(-0.3, 0.3);
+    final angle = (frame.horizonRoll + lean).clamp(-1.2, 1.2);
 
     canvas.save();
-    canvas.translate(half, size.height / 2 + shift.dy);
+    canvas.translate(size.width / 2, size.height / 2 + shift.dy);
     canvas.rotate(angle);
     for (final s in const [-1.0, 1.0]) {
-      ink.line(canvas, Offset(s * half * 0.22, 0), Offset(s * half * 1.2, 0), stroke);
+      ink.line(canvas, Offset(s * half * 0.22, 0), Offset(s * reach, 0), stroke);
       // Short wing tips, like an aircraft attitude indicator.
       ink.line(canvas, Offset(s * half * 0.22, 0), Offset(s * half * 0.22, stroke * 3), stroke);
       // Faint pitch ladder above and below.

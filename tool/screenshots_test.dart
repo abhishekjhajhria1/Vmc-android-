@@ -11,10 +11,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vmc/src/app.dart';
+import 'package:vmc/src/comfort/comfort_nudge.dart';
 import 'package:vmc/src/cues/cue_layer.dart';
 import 'package:vmc/src/engine/motion.dart';
 import 'package:vmc/src/overlay/overlay_port.dart';
 import 'package:vmc/src/settings.dart';
+import 'package:vmc/src/ui/breathing_page.dart';
+
+import '../test/support/fakes.dart';
 
 class _NoOverlay implements OverlayPort {
   @override
@@ -123,6 +127,80 @@ void main() {
     await _drive(tester, 13.0);
     await _save(tester, find.byType(MaterialApp), 'over_app');
     source.setSimulation(false);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('comfort meter', (tester) async {
+    phone(tester);
+    // A winding road, about fifteen minutes in.
+    final source = FakeMotionSource(
+      frame: const MotionFrame(
+        sensors: SensorLevel.full,
+        live: true,
+        inVehicle: true,
+        vehicleConfidence: 1,
+        provocation: 0.62,
+        dose: 0.21,
+        offset: Offset(0.7, 0.2),
+      ),
+    );
+    await tester.pumpWidget(
+      VmcApp(
+        source: source,
+        store: MemorySettingsStore(const CueSettings(mode: CueMode.automatic)),
+        overlay: _NoOverlay(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('breathe')), 300);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 300));
+    await _save(tester, find.byType(VmcApp), 'comfort');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('break reminder over another app', (tester) async {
+    phone(tester);
+    final source = FakeMotionSource(
+      frame: const MotionFrame(inVehicle: true, dose: 0.17, offset: Offset(-0.5, 0.4)),
+    );
+    const settings = CueSettings(mode: CueMode.always, style: CueStyle.dots, size: 10);
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: VmcApp.theme(Brightness.light),
+        home: Stack(
+          children: [
+            const _FakeNewsApp(),
+            CueLayer(settings: settings, source: source),
+            ComfortNudge(source: source, enabled: true),
+          ],
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 2500));
+    await _save(tester, find.byType(MaterialApp), 'break_reminder');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('breathing exercise', (tester) async {
+    phone(tester);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: VmcApp.theme(Brightness.light),
+        darkTheme: VmcApp.theme(Brightness.dark),
+        home: const BreathingPage(),
+      ),
+    );
+    for (var i = 0; i < 125; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await _save(tester, find.byType(MaterialApp), 'breathing');
     await tester.pumpWidget(const SizedBox());
   });
 }

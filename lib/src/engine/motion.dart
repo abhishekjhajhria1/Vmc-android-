@@ -16,6 +16,9 @@ class MotionFrame {
     this.lateral = 0,
     this.longitudinal = 0,
     this.intensity = 0,
+    this.provocation = 0,
+    this.dose = 0,
+    this.horizonRoll = 0,
     this.vehicleConfidence = 0,
     this.inVehicle = false,
     this.simulating = false,
@@ -35,6 +38,18 @@ class MotionFrame {
 
   /// 0..1 strength of the motion being shown.
   final double intensity;
+
+  /// 0..1: how nauseogenic the last few seconds of motion were. Sway with a
+  /// period of a few seconds counts most; road buzz hardly at all.
+  final double provocation;
+
+  /// 0..1: motion-sickness dose accumulated over the ride. Builds over tens
+  /// of minutes and recovers as slowly (see rust/src/comfort.rs).
+  final double dose;
+
+  /// Radians to rotate an on-screen horizon so it stays level with the real
+  /// one (positive = clockwise). 0 when the phone lies flat.
+  final double horizonRoll;
 
   /// 0..1 confidence that we are in a moving vehicle.
   final double vehicleConfidence;
@@ -59,6 +74,10 @@ abstract interface class MotionSource {
   MotionFrame read();
 
   void setSensitivity(double value);
+
+  /// 0 = cues trail the motion like a plain spring, 1 = they run slightly
+  /// ahead of it.
+  void setAnticipation(double value);
   void setLandscape(bool landscape);
   void setSimulation(bool on);
 }
@@ -86,6 +105,7 @@ class NativeMotionSource implements MotionSource {
 
   int _users = 0;
   double? _sensitivity;
+  double? _anticipation;
   bool? _landscape;
   bool _simulating = false;
 
@@ -115,6 +135,9 @@ class NativeMotionSource implements MotionSource {
       lateral: f.lateral,
       longitudinal: f.longitudinal,
       intensity: f.intensity,
+      provocation: f.provocation,
+      dose: f.dose,
+      horizonRoll: f.horizonRoll,
       vehicleConfidence: f.vehicleConfidence,
       inVehicle: f.inVehicle != 0,
       simulating: f.simulating != 0,
@@ -132,6 +155,13 @@ class NativeMotionSource implements MotionSource {
     if (value == _sensitivity) return;
     _sensitivity = value;
     native.vmcSetSensitivity(value);
+  }
+
+  @override
+  void setAnticipation(double value) {
+    if (value == _anticipation) return;
+    _anticipation = value;
+    native.vmcSetAnticipation(value);
   }
 
   @override
@@ -162,6 +192,8 @@ class StillMotionSource implements MotionSource {
   MotionFrame read() => MotionFrame.rest;
   @override
   void setSensitivity(double value) {}
+  @override
+  void setAnticipation(double value) {}
   @override
   void setLandscape(bool landscape) {}
   @override

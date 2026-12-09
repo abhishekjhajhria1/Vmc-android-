@@ -9,6 +9,7 @@ void main() {
     vmcStart();
     vmcReset();
     vmcSetSensitivity(1);
+    vmcSetAnticipation(0.6);
     vmcSetLandscape(0);
     var t = 0;
     for (var i = 0; i < 400; i++) {
@@ -21,6 +22,8 @@ void main() {
     expect(frame.offsetY, lessThan(-0.4), reason: 'braking moves cues up');
     expect(frame.sensorLevel, 2);
     expect(frame.live, 1);
+    expect(frame.horizonRoll.abs(), lessThan(0.05), reason: 'held upright, level');
+    expect(frame.dose, inInclusiveRange(0, 1));
     vmcStop();
   });
 }

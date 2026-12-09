@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../comfort/comfort_nudge.dart';
 import '../engine/motion.dart';
 import '../overlay/overlay_port.dart';
 import '../settings.dart';
+import 'breathing_page.dart';
 import 'preview_card.dart';
 
 class HomePage extends StatefulWidget {
@@ -78,7 +80,9 @@ class _HomePageState extends State<HomePage> {
         next.simulating != _status.simulating ||
         next.sensors != _status.sensors ||
         next.live != _status.live ||
-        (next.vehicleConfidence * 20).round() != (_status.vehicleConfidence * 20).round();
+        (next.vehicleConfidence * 20).round() != (_status.vehicleConfidence * 20).round() ||
+        (next.provocation * 50).round() != (_status.provocation * 50).round() ||
+        (next.dose * 200).round() != (_status.dose * 200).round();
     if (changed && mounted) setState(() => _status = next);
   }
 
@@ -106,6 +110,10 @@ class _HomePageState extends State<HomePage> {
   void _setDemo(bool on) {
     widget.source.setSimulation(on);
     setState(() => _demo = on);
+  }
+
+  void _openBreathing() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BreathingPage()));
   }
 
   @override
@@ -241,6 +249,25 @@ class _HomePageState extends State<HomePage> {
                       format: (v) => '${v.toStringAsFixed(2)}×',
                       onChanged: (v) => _update(s.copyWith(sensitivity: v)),
                     ),
+                    _LabeledSlider(
+                      key: const ValueKey('anticipation'),
+                      label: 'Anticipation',
+                      value: s.anticipation,
+                      min: 0,
+                      max: 1,
+                      divisions: 10,
+                      format: (v) => '${(v * 100).round()}%',
+                      onChanged: (v) => _update(s.copyWith(anticipation: v)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Cues work best when they keep up with what you feel. Higher values '
+                        'move them as a turn or stop begins instead of trailing behind it.',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ),
                     SwitchListTile(
                       key: const ValueKey('fade'),
                       contentPadding: EdgeInsets.zero,
@@ -250,6 +277,30 @@ class _HomePageState extends State<HomePage> {
                       ),
                       value: s.fadeWhenSteady,
                       onChanged: (v) => _update(s.copyWith(fadeWhenSteady: v)),
+                    ),
+                  ],
+                ),
+                _Section(
+                  title: 'Comfort',
+                  children: [
+                    _ComfortMeter(status: _status),
+                    SwitchListTile(
+                      key: const ValueKey('prompts'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Break reminders'),
+                      subtitle: const Text(
+                        'When the motion builds up, a short note over your apps suggests '
+                        'looking at the horizon and breathing slowly for a minute.',
+                      ),
+                      value: s.comfortPrompts,
+                      onChanged: (v) => _update(s.copyWith(comfortPrompts: v)),
+                    ),
+                    const SizedBox(height: 4),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('breathe'),
+                      onPressed: _openBreathing,
+                      icon: const Icon(Icons.air),
+                      label: const Text('Breathing exercise'),
                     ),
                   ],
                 ),
@@ -286,6 +337,70 @@ class _Section extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The ride's provocation right now and its accumulated motion dose.
+class _ComfortMeter extends StatelessWidget {
+  const _ComfortMeter({required this.status});
+
+  final MotionFrame status;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final ride = RideLevel.of(status.provocation);
+    final dose = DoseLevel.of(status.dose);
+    Color tone(int severity) => switch (severity) {
+      0 => scheme.primary,
+      1 => scheme.tertiary,
+      _ => scheme.error,
+    };
+    Widget meter(String label, String value, double fraction, Color color) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(label)),
+              Text(value, style: text.labelLarge?.copyWith(color: color)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: fraction.clamp(0.0, 1.0),
+            color: color,
+            backgroundColor: scheme.surfaceContainerHighest,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        meter('This ride', ride.label, status.provocation, tone(ride.index)),
+        meter(
+          'Motion dose',
+          dose.label,
+          status.dose / 0.45,
+          tone(switch (dose) {
+            DoseLevel.low || DoseLevel.mild => 0,
+            DoseLevel.building => 1,
+            DoseLevel.high => 2,
+          }),
+        ),
+        Text(
+          'Estimated from how much the car sways at the frequencies that unsettle people '
+          'most (a few seconds per swing). It builds over tens of minutes and fades as '
+          'slowly after the ride.',
+          style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
     );
   }
 }
@@ -377,6 +492,7 @@ class _PaletteRow extends StatelessWidget {
 
 class _LabeledSlider extends StatelessWidget {
   const _LabeledSlider({
+    super.key,
     required this.label,
     required this.value,
     required this.min,
@@ -442,7 +558,8 @@ class _AboutCard extends StatelessWidget {
               'Motion sickness comes from a mismatch: your inner ear feels the car '
               'move while your eyes see a still screen. The cues move the way your '
               'body is pushed: up when braking, down when pulling away, and '
-              'sideways in curves.',
+              'sideways in curves. They keep pace with the motion instead of '
+              'trailing it, because cues that come early help most.',
               style: textTheme.bodyMedium,
             ),
             const SizedBox(height: 8),

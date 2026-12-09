@@ -106,6 +106,57 @@ void main() {
     expect(source.sensitivity, 2.0);
   });
 
+  testWidgets('anticipation reaches the engine and is saved', (tester) async {
+    store.value = const CueSettings(anticipation: 0.3);
+    await pumpApp(tester);
+    expect(source.anticipation, 0.3);
+    final slider = find.descendant(
+      of: find.byKey(const ValueKey('anticipation')),
+      matching: find.byType(Slider),
+    );
+    await tester.drag(slider, const Offset(400, 0));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(store.value.anticipation, greaterThan(0.3));
+    expect(source.anticipation, store.value.anticipation);
+  });
+
+  testWidgets('comfort meter follows the ride and the dose', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('Calm'), findsOneWidget);
+    expect(find.text('Low'), findsOneWidget);
+    source.frame = const MotionFrame(
+      sensors: SensorLevel.full,
+      live: true,
+      inVehicle: true,
+      provocation: 0.7,
+      dose: 0.32,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Rough'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+  });
+
+  testWidgets('break reminders can be turned off', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('prompts')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(store.value.comfortPrompts, isFalse);
+    expect(overlay.applied.last.comfortPrompts, isFalse);
+  });
+
+  testWidgets('opens the breathing exercise', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const ValueKey('breathe')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Breathe'), findsOneWidget);
+    expect(find.text('Breathe in'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Breathe out'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Breath 1'), findsOneWidget);
+  });
+
   testWidgets('releases the engine when closed', (tester) async {
     await pumpApp(tester);
     await tester.pumpWidget(const SizedBox());

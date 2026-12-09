@@ -24,7 +24,8 @@ enum CueStyle {
   /// A light grid of dots across the whole screen.
   field,
 
-  /// A floating horizon line that tilts and rises with the car.
+  /// A horizon line that stays level with the real one and rises, sinks
+  /// and leans with the car.
   horizon,
 }
 
@@ -54,13 +55,18 @@ class CueSettings {
     this.opacity = 0.85,
     this.palette = CuePalette.auto,
     this.sensitivity = 1.0,
+    this.anticipation = defaultAnticipation,
     this.fadeWhenSteady = false,
+    this.comfortPrompts = true,
   });
 
   static const double minSize = 4, maxSize = 16;
   static const int minDensity = 3, maxDensity = 12;
   static const double minOpacity = 0.25, maxOpacity = 1.0;
   static const double minSensitivity = 0.25, maxSensitivity = 3.0;
+
+  /// Matches `DEFAULT_ANTICIPATION` in rust/src/cues.rs.
+  static const double defaultAnticipation = 0.6;
 
   final CueMode mode;
   final CueStyle style;
@@ -76,9 +82,18 @@ class CueSettings {
   /// How far cues move for a given acceleration. 1.0 is the default.
   final double sensitivity;
 
+  /// 0..1: how far ahead of the motion the cues run. 0 is a plain spring
+  /// that trails each manoeuvre; the default keeps pace with it; 1 runs
+  /// slightly ahead.
+  final double anticipation;
+
   /// Fade cues away at steady speed; bring them back on turns, braking and
   /// pulling away.
   final bool fadeWhenSteady;
+
+  /// Suggest a short break (look at the horizon, breathe slowly) when the
+  /// ride's motion-sickness dose builds up.
+  final bool comfortPrompts;
 
   CueSettings copyWith({
     CueMode? mode,
@@ -88,7 +103,9 @@ class CueSettings {
     double? opacity,
     CuePalette? palette,
     double? sensitivity,
+    double? anticipation,
     bool? fadeWhenSteady,
+    bool? comfortPrompts,
   }) {
     return CueSettings(
       mode: mode ?? this.mode,
@@ -98,7 +115,9 @@ class CueSettings {
       opacity: opacity ?? this.opacity,
       palette: palette ?? this.palette,
       sensitivity: sensitivity ?? this.sensitivity,
+      anticipation: anticipation ?? this.anticipation,
       fadeWhenSteady: fadeWhenSteady ?? this.fadeWhenSteady,
+      comfortPrompts: comfortPrompts ?? this.comfortPrompts,
     );
   }
 
@@ -110,7 +129,9 @@ class CueSettings {
     'opacity': opacity,
     'palette': palette.name,
     'sensitivity': sensitivity,
+    'anticipation': anticipation,
     'fadeWhenSteady': fadeWhenSteady,
+    'comfortPrompts': comfortPrompts,
   };
 
   /// Lenient: unknown or out-of-range values fall back to defaults, so a
@@ -122,6 +143,7 @@ class CueSettings {
         values.where((v) => v.name == name).firstOrNull ?? fallback;
     double number(Object? v, double fallback, double min, double max) =>
         v is num && v.isFinite ? v.toDouble().clamp(min, max) : fallback;
+    bool flag(Object? v, bool fallback) => v is bool ? v : fallback;
     return CueSettings(
       mode: pick(CueMode.values, json['mode'], d.mode),
       style: pick(CueStyle.values, json['style'], d.style),
@@ -135,9 +157,9 @@ class CueSettings {
       opacity: number(json['opacity'], d.opacity, minOpacity, maxOpacity),
       palette: pick(CuePalette.values, json['palette'], d.palette),
       sensitivity: number(json['sensitivity'], d.sensitivity, minSensitivity, maxSensitivity),
-      fadeWhenSteady: json['fadeWhenSteady'] is bool
-          ? json['fadeWhenSteady'] as bool
-          : d.fadeWhenSteady,
+      anticipation: number(json['anticipation'], d.anticipation, 0, 1),
+      fadeWhenSteady: flag(json['fadeWhenSteady'], d.fadeWhenSteady),
+      comfortPrompts: flag(json['comfortPrompts'], d.comfortPrompts),
     );
   }
 
@@ -162,11 +184,23 @@ class CueSettings {
       other.opacity == opacity &&
       other.palette == palette &&
       other.sensitivity == sensitivity &&
-      other.fadeWhenSteady == fadeWhenSteady;
+      other.anticipation == anticipation &&
+      other.fadeWhenSteady == fadeWhenSteady &&
+      other.comfortPrompts == comfortPrompts;
 
   @override
-  int get hashCode =>
-      Object.hash(mode, style, size, density, opacity, palette, sensitivity, fadeWhenSteady);
+  int get hashCode => Object.hash(
+    mode,
+    style,
+    size,
+    density,
+    opacity,
+    palette,
+    sensitivity,
+    anticipation,
+    fadeWhenSteady,
+    comfortPrompts,
+  );
 
   @override
   String toString() => 'CueSettings${toJson()}';

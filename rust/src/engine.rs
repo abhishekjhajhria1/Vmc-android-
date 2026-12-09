@@ -1,6 +1,7 @@
 //! The motion engine: sensor samples in, cue state out. Pure logic with no
 //! threads or globals, so it is fully unit-testable on any machine.
 
+use crate::comfort::SicknessModel;
 use crate::cues::{CuePhysics, ScreenBasis, ScreenUp};
 use crate::detector::VehicleDetector;
 use crate::fusion::GravityEstimator;
@@ -25,6 +26,14 @@ pub struct Snapshot {
     pub longitudinal: f32,
     /// 0..1 strength of the motion being shown.
     pub intensity: f32,
+    /// 0..1: how nauseogenic the last few seconds of motion were.
+    pub provocation: f32,
+    /// 0..1: accumulated motion-sickness dose of the ride (see `comfort`).
+    pub dose: f32,
+    /// Radians to rotate a horizon drawn on screen so it stays level with
+    /// the real one (positive = clockwise on screen). 0 when the phone lies
+    /// flat and "level" has no meaning on its screen.
+    pub horizon_roll: f32,
     pub vehicle_confidence: f32,
     pub in_vehicle: bool,
     pub simulating: bool,
@@ -39,6 +48,9 @@ pub struct Engine {
     gravity: GravityEstimator,
     basis: Option<ScreenBasis>,
     physics: CuePhysics,
+    sickness: SicknessModel,
+    /// Separate dose for the demo drive, so it never inflates the real one.
+    sim_sickness: SicknessModel,
     detector: VehicleDetector,
     last_accel_ns: Option<i64>,
     gyro_rate: f32,
@@ -62,6 +74,8 @@ impl Engine {
             gravity: GravityEstimator::new(),
             basis: None,
             physics: CuePhysics::new(),
+            sickness: SicknessModel::new(),
+            sim_sickness: SicknessModel::new(),
             detector: VehicleDetector::new(),
             last_accel_ns: None,
             gyro_rate: 0.0,
@@ -82,6 +96,16 @@ impl Engine {
         self.sensitivity
     }
 
+    /// 0 (cues trail the motion, like a plain spring) … 1 (cues run slightly
+    /// ahead of it). See [`crate::cues::DEFAULT_ANTICIPATION`].
+    pub fn set_anticipation(&mut self, value: f32) {
+        self.physics.set_anticipation(value);
+    }
+
+    pub fn anticipation(&self) -> f32 {
+        self.physics.anticipation()
+    }
+
     /// Tell the engine whether the UI is currently laid out in landscape.
     pub fn set_landscape(&mut self, landscape: bool) {
         self.landscape = landscape;
@@ -94,6 +118,7 @@ impl Engine {
             self.simulating = on;
             self.sim_time = 0.0;
             self.physics.reset();
+            self.sim_sickness.reset();
         }
     }
 
@@ -139,12 +164,15 @@ impl Engine {
 
         self.detector.push(dt, linear, up, self.gyro_rate);
 
-        if !self.simulating
-            && let Some(basis) = self.basis
-        {
+        if let Some(basis) = self.basis {
             let (lateral, longitudinal) = basis.project(linear);
-            self.physics
-                .step(dt, lateral, longitudinal, self.sensitivity);
+            // Real motion keeps counting towards the dose during the demo.
+            let exposure = self.detector.confidence();
+            self.sickness.step(dt, lateral, longitudinal, exposure);
+            if !self.simulating {
+                self.physics
+                    .step(dt, lateral, longitudinal, self.sensitivity);
+            }
         }
     }
 
@@ -159,6 +187,7 @@ impl Engine {
             self.sim_time += h;
             let (lat, long) = sim::drive_profile(self.sim_time);
             self.physics.step(h, lat, long, self.sensitivity);
+            self.sim_sickness.step(h, lat, long, 1.0);
             remaining -= h;
         }
         if self.sim_time > sim::LOOP_S * 1000.0 {
@@ -173,10 +202,19 @@ impl Engine {
 
     pub fn snapshot(&self) -> Snapshot {
         let drive = self.physics.drive();
-        let (in_vehicle, confidence) = if self.simulating {
-            (true, 1.0)
+        let (in_vehicle, confidence, sickness) = if self.simulating {
+            (true, 1.0, &self.sim_sickness)
         } else {
-            (self.detector.in_vehicle(), self.detector.confidence())
+            (
+                self.detector.in_vehicle(),
+                self.detector.confidence(),
+                &self.sickness,
+            )
+        };
+        let horizon_roll = if self.sensors.accelerometer {
+            horizon_roll(self.gravity.up(), self.screen)
+        } else {
+            0.0
         };
         Snapshot {
             offset: self.physics.offset(),
@@ -184,6 +222,9 @@ impl Engine {
             lateral: drive[0],
             longitudinal: drive[1],
             intensity: self.physics.intensity(),
+            provocation: sickness.provocation(),
+            dose: sickness.dose(),
+            horizon_roll,
             vehicle_confidence: confidence,
             in_vehicle,
             simulating: self.simulating,
@@ -193,11 +234,25 @@ impl Engine {
 
     pub fn reset_motion(&mut self) {
         self.physics.reset();
+        self.sickness.reset();
+        self.sim_sickness.reset();
         self.detector.reset();
         self.gravity = GravityEstimator::new();
         self.basis = None;
         self.last_accel_ns = None;
     }
+}
+
+/// Angle of the real horizon on screen. Only a horizon that stays fixed to
+/// the world, not one that turns with the screen, has been found to reduce
+/// visually induced sickness (Hemmerich, Keshavarz & Hecht 2020).
+fn horizon_roll(up: Vec3, screen: ScreenUp) -> f32 {
+    let (content_up, content_right) = screen.axes();
+    let (u, r) = (up.dot(content_up), up.dot(content_right));
+    // Lying flat, gravity is nearly perpendicular to the screen and its
+    // direction within the screen is noise: fade the tilt out.
+    let weight = (((u * u + r * r).sqrt() - 0.25) / 0.3).clamp(0.0, 1.0);
+    (r.atan2(u) * weight).clamp(-1.0, 1.0)
 }
 
 #[cfg(test)]
@@ -318,6 +373,53 @@ mod tests {
         }
         let o = rig.engine.snapshot().offset;
         assert!(o[0].abs() < 0.05 && o[1].abs() < 0.05, "{o:?}");
+    }
+
+    #[test]
+    fn horizon_stays_level_with_the_world() {
+        let mut rig = Rig::new();
+        // Portrait, rolled 20° clockwise: the real horizon appears rotated
+        // 20° counter-clockwise on screen (negative).
+        let roll = 20f32.to_radians();
+        let up = Vec3::new(-roll.sin(), roll.cos(), 0.0);
+        rig.run(2.0, up, Vec3::ZERO);
+        let s = rig.engine.snapshot();
+        assert!((s.horizon_roll + roll).abs() < 0.03, "{}", s.horizon_roll);
+
+        // Lying flat there is no level to show.
+        let mut rig = Rig::new();
+        rig.run(
+            2.0,
+            Vec3::new(0.05, 0.02, 1.0).normalized().unwrap(),
+            Vec3::ZERO,
+        );
+        assert_eq!(rig.engine.snapshot().horizon_roll, 0.0);
+        assert_eq!(Engine::new().snapshot().horizon_roll, 0.0);
+    }
+
+    #[test]
+    fn demo_drive_has_its_own_dose() {
+        let mut e = Engine::new();
+        e.set_simulating(true);
+        for _ in 0..(120 * 60) {
+            e.step_simulation(1.0 / 60.0);
+        }
+        let demo = e.snapshot();
+        assert!(demo.provocation > 0.2, "{demo:?}");
+        assert!(demo.dose > 0.0 && demo.dose < 0.1, "{demo:?}");
+        e.set_simulating(false);
+        let real = e.snapshot();
+        assert_eq!((real.dose, real.provocation), (0.0, 0.0));
+    }
+
+    #[test]
+    fn anticipation_reaches_the_physics_and_survives_the_demo() {
+        let mut e = Engine::new();
+        e.set_anticipation(0.2);
+        e.set_simulating(true);
+        e.set_simulating(false);
+        e.reset_motion();
+        assert_eq!(e.anticipation(), 0.2);
     }
 
     #[test]

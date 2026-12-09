@@ -10,7 +10,7 @@ import 'dart:ffi';
 
 /// Version of the C ABI this file was written against. Must equal
 /// `ABI_VERSION` in rust/src/ffi.rs.
-const int expectedAbiVersion = 1;
+const int expectedAbiVersion = 2;
 
 /// Mirror of `VmcFrame` in rust/src/ffi.rs (same field order and types).
 final class VmcFrame extends Struct {
@@ -28,6 +28,12 @@ final class VmcFrame extends Struct {
   external double longitudinal;
   @Float()
   external double intensity;
+  @Float()
+  external double provocation;
+  @Float()
+  external double dose;
+  @Float()
+  external double horizonRoll;
   @Float()
   external double vehicleConfidence;
   @Uint8()
@@ -51,6 +57,9 @@ external void vmcStop();
 
 @Native<Void Function(Float)>(symbol: 'vmc_set_sensitivity', isLeaf: true)
 external void vmcSetSensitivity(double value);
+
+@Native<Void Function(Float)>(symbol: 'vmc_set_anticipation', isLeaf: true)
+external void vmcSetAnticipation(double value);
 
 @Native<Void Function(Uint8)>(symbol: 'vmc_set_landscape', isLeaf: true)
 external void vmcSetLandscape(int landscape);

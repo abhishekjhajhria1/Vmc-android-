@@ -10,6 +10,7 @@ class FakeMotionSource implements MotionSource {
   int users = 0;
   int reads = 0;
   double? sensitivity;
+  double? anticipation;
   bool? landscape;
   bool simulating = false;
 
@@ -30,6 +31,9 @@ class FakeMotionSource implements MotionSource {
 
   @override
   void setSensitivity(double value) => sensitivity = value;
+
+  @override
+  void setAnticipation(double value) => anticipation = value;
 
   @override
   void setLandscape(bool landscape) => this.landscape = landscape;
