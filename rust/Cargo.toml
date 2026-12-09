@@ -1,0 +1,22 @@
+[package]
+name = "vmc_core"
+version = "1.0.0"
+edition = "2024"
+description = "Motion engine for Vehicle Motion Cues: sensor fusion, cue physics and vehicle detection"
+license = "MIT"
+publish = false
+
+[lib]
+# cdylib: loaded by the Flutter app through dart:ffi (native assets).
+# rlib:   lets `cargo test` exercise the engine directly.
+crate-type = ["cdylib", "rlib"]
+
+# No third-party crates: the engine is plain Rust plus the Android NDK C API.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
